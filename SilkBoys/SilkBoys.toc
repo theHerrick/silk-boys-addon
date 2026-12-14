@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: Silk Boys
+## Notes: Tracks auction house cloth buyouts, shows the profit of turning them into bolts, and posts the bolts.
+## Author: Silk Boys
+## Version: 0.2.0
+## SavedVariablesPerCharacter: SilkBoysCharDB
+
+Core.lua
+Calc.lua
+Capture.lua
+Market.lua
+UI.lua
+Tab.lua
