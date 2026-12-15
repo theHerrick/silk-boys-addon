@@ -16,7 +16,7 @@ SB.UI = UI
 
 local ROW_H = 18
 local TABS_W = 132 -- vertical cloth tabs
-local LIST_W = 300 -- purchase list
+local LIST_W = 312 -- purchase list
 local GAP = 8
 local BODY_TOP = -32 -- below the settings bar
 
@@ -97,6 +97,7 @@ local function boltName(cloth)
 end
 
 local function shortDate(t) return date("%d %b", t) end
+local function shortDateTime(t) return date("%d %b %H:%M", t) end
 local function longDate(t) return date("%d %b %Y %H:%M", t) end
 
 local function colored(copper)
@@ -455,15 +456,15 @@ local function purchaseRow(content)
 
   row.date = text(row, nil, nil, "LEFT")
   row.date:SetPoint("LEFT", 22, 0)
-  row.date:SetWidth(46)
+  row.date:SetWidth(76)
   row.qty = text(row, nil, nil, "RIGHT")
-  row.qty:SetPoint("LEFT", 68, 0)
-  row.qty:SetWidth(34)
+  row.qty:SetPoint("LEFT", 98, 0)
+  row.qty:SetWidth(30)
   row.each = text(row, nil, nil, "RIGHT")
-  row.each:SetPoint("LEFT", 104, 0)
+  row.each:SetPoint("LEFT", 130, 0)
   row.each:SetWidth(66)
   row.total = text(row, nil, nil, "RIGHT")
-  row.total:SetPoint("LEFT", 172, 0)
+  row.total:SetPoint("LEFT", 198, 0)
   row.total:SetPoint("RIGHT", -2, 0)
 
   local function toggle()
@@ -557,12 +558,12 @@ local function buildPurchases(f)
     total = text(p, "GameFontNormalSmall", nil, "RIGHT"),
   }
   W.head.date:SetPoint("TOPLEFT", 28, hy)
-  W.head.date:SetWidth(46)
-  W.head.qty:SetPoint("TOPLEFT", 74, hy)
-  W.head.qty:SetWidth(34)
-  W.head.each:SetPoint("TOPLEFT", 110, hy)
+  W.head.date:SetWidth(76)
+  W.head.qty:SetPoint("TOPLEFT", 104, hy)
+  W.head.qty:SetWidth(30)
+  W.head.each:SetPoint("TOPLEFT", 136, hy)
   W.head.each:SetWidth(66)
-  W.head.total:SetPoint("TOPLEFT", 178, hy)
+  W.head.total:SetPoint("TOPLEFT", 204, hy)
   W.head.total:SetPoint("RIGHT", p, "RIGHT", -30, 0)
 
   W.purchaseList = scrollList(p, "SilkBoysPurchaseScroll", purchaseRow)
@@ -621,14 +622,15 @@ function UI.RefreshPurchases()
   for i, item in ipairs(items) do
     local row = list:Row(i)
     row.check:SetChecked(set[item.id] == true)
-    row.date:SetText(shortDate(item.time))
     if history then
       row.purchase, row.sale = nil, item
+      row.date:SetText(shortDate(item.time))
       row.qty:SetText(item.bolts)
       row.each:SetText(SB.FormatMoney(item.boltPrice))
       row.total:SetText(colored(item.profit))
     else
       row.purchase, row.sale = item, nil
+      row.date:SetText(shortDateTime(item.time))
       row.qty:SetText(item.qty)
       row.each:SetText(SB.FormatMoney(math.floor(item.total / item.qty)))
       row.total:SetText(SB.FormatMoney(item.total))
