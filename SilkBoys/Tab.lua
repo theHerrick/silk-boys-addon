@@ -5,14 +5,20 @@ local UI = SB.UI
 The "Silk Boys" tab on the auction house window: shows the panel built in
 UI.lua and switches the window title. This file only deals with Blizzard's
 auction house frame.
+
+Never write to Blizzard's tables here (AuctionHouseFrame.Tabs, its tab count
+or selected tab, AuctionHouseFrameDisplayMode). Blizzard's code reads them when
+the auction house opens and becomes tainted, and the game can then block
+protected actions such as using a hearthstone, blaming Silk Boys.
 ]]
 
 local TAB_TEXT = "Silk Boys"
 
--- Display mode for AuctionHouseFrame:SetDisplayMode: the frames (child keys
--- of AuctionHouseFrame) to show while the Silk Boys tab is selected.
-local MODE = { "SilkBoysFrame" }
-SB.DISPLAY_MODE = MODE
+local TAB_ID = "SilkBoys" -- our id in LibAHTab
+
+-- An empty display mode: AuctionHouseFrame:SetDisplayMode(MODE) hides all of
+-- Blizzard's panels. Our own panel is shown by hand.
+local MODE = {}
 
 -- Blizzard frames hidden by hand if SetDisplayMode cannot take our mode.
 local BLIZZARD_FRAMES = {
@@ -94,16 +100,19 @@ function SB:SelectTab()
   PlaySound(SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_TAB or 841)
   if not self.active then self.savedTitle = getTitle() end
   self.active = true
-  if ah.SetDisplayMode then
-    local ok, err = pcall(ah.SetDisplayMode, ah, MODE)
-    self.modeError = not ok and tostring(err) or nil
-    if not ok then SB.Debug("SetDisplayMode failed: " .. tostring(err)) end
-  end
-  if self.tabRegistered and PanelTemplates_SetTab then
-    pcall(PanelTemplates_SetTab, ah, self.tab:GetID())
-  elseif SB.SetTabLooks then
-    SB.SetTabLooks(true)
-  end
+  self.selecting = true -- our own SetDisplayMode call must not count as leaving
+  local ok, err = pcall(function()
+    if self.tabLib then
+      self.tabLib:SetSelected(TAB_ID)
+    elseif ah.SetDisplayMode then
+      ah:SetDisplayMode(MODE)
+      ah.displayMode = nil -- so clicking any Blizzard tab counts as a change
+    end
+  end)
+  self.selecting = false
+  self.modeError = not ok and tostring(err) or nil
+  if not ok then SB.Debug("SetDisplayMode failed: " .. tostring(err)) end
+  SB.SetTabLooks(true)
   setTitle(TAB_TEXT)
   showFrame()
   -- Blizzard may reset the view a moment later; check again next frame.
@@ -122,8 +131,8 @@ function SB:Diagnose()
   local p = SB.Print
   if not ah then return p("Auction house UI not loaded. Open the auction house first.") end
   local f, tab = self.frame, self.tab
-  p(("Tab: %s, id %s, in Blizzard's tab group %s, tabs %s, clicks %d"):format(tab and "yes" or "no",
-    tab and tab:GetID() or "-", tostring(self.tabRegistered == true), ah.Tabs and #ah.Tabs or "none", self.clicks or 0))
+  p(("Tab: %s, id %s, shared tab library %s, tabs %s, clicks %d"):format(tab and "yes" or "no",
+    tab and tab:GetID() or "-", tostring(self.tabLib ~= nil), ah.Tabs and #ah.Tabs or "none", self.clicks or 0))
   if f then
     p(("Frame: shown %s, visible %s, size %dx%d, level %d (auction house %d), strata %s"):format(
       tostring(f:IsShown()), tostring(f:IsVisible()), f:GetWidth(), f:GetHeight(),
@@ -131,9 +140,9 @@ function SB:Diagnose()
   else
     p("Frame: not created")
   end
-  p(("SetDisplayMode: %s, display mode registry: %s, current mode is ours: %s"):format(
+  p(("SetDisplayMode: %s, display mode registry: %s, our tab is active: %s"):format(
     ah.SetDisplayMode and "yes" or "no", type(_G.AuctionHouseFrameDisplayMode),
-    tostring(ah.displayMode == MODE)))
+    tostring(self.active == true)))
   if self.modeError then p("Last SetDisplayMode error: " .. self.modeError) end
   p(("Market search: %s, posting: %s"):format(tostring(SB.Market:Available()), tostring(SB.Market:CanPost())))
   local h = SB.Market.house
@@ -158,11 +167,11 @@ local function step(name, fn)
   return ok
 end
 
--- Selected look for our tab, and Blizzard's, when our tab is not part of
--- AuctionHouseFrame.Tabs (PanelTemplates_SetTab then cannot do it for us).
+-- Selected look for our tab, and Blizzard's. Our tab is not part of
+-- AuctionHouseFrame.Tabs, so PanelTemplates_SetTab cannot do it for us.
 local function setTabLooks(ourTabSelected)
   local tab = SB.tab
-  if not tab or SB.tabRegistered then return end
+  if not tab then return end
   if ourTabSelected then
     if PanelTemplates_SelectTab then pcall(PanelTemplates_SelectTab, tab) end
     for _, t in ipairs(AuctionHouseFrame.Tabs or {}) do
@@ -174,63 +183,55 @@ local function setTabLooks(ourTabSelected)
 end
 SB.SetTabLooks = setTabLooks
 
-local function createTab()
-  local ah = AuctionHouseFrame
-  local tabs = ah.Tabs
-  local last = (type(tabs) == "table" and tabs[#tabs]) or _G.AuctionHouseFrameAuctionsTab
+-- LibAHTab comes with addons such as Auctionator. Sharing it puts our tab in
+-- line with theirs instead of on top of them.
+local function createSharedTab()
+  local lib = LibStub and LibStub("LibAHTab-1-0", true)
+  if not lib or not SB.frame then return end
+  local ok = step("shared tab", function() lib:CreateTab(TAB_ID, SB.frame, TAB_TEXT) end)
+  if not ok then return end
+  SB.tabLib = lib
+  return lib:GetButton(TAB_ID)
+end
 
+local function createOwnTab(last)
   local template
   for _, t in ipairs({ "AuctionHouseFrameTabTemplate", "PanelTabButtonTemplate", "CharacterFrameTabButtonTemplate" }) do
     if UI.hasTemplate(t) then template = t; break end
   end
-
-  -- Essentials first: the button and its click handler.
-  local tab = CreateFrame("Button", "AuctionHouseFrameSilkBoysTab", ah, template)
-  SB.tab = tab
-  tab:RegisterForClicks("LeftButtonUp")
-  tab:SetScript("OnClick", function()
-    xpcall(function() SB:SelectTab() end, report)
-  end)
+  local tab = CreateFrame("Button", "AuctionHouseFrameSilkBoysTab", AuctionHouseFrame, template)
   step("text", function() tab:SetText(TAB_TEXT) end)
   if last then step("position", function() tab:SetPoint("LEFT", last, "RIGHT", 3, 0) end) end
   step("resize", function()
     if PanelTemplates_TabResize then PanelTemplates_TabResize(tab, 0) end
   end)
+  return tab
+end
 
-  -- Join Blizzard's tab group so selecting tabs swaps the highlight. If that
-  -- fails, undo it so Blizzard's own tabs keep working, and manage the looks by hand.
-  if type(tabs) == "table" and PanelTemplates_SetNumTabs then
-    local count = #tabs
-    SB.tabRegistered = step("register", function()
-      table.insert(tabs, tab)
-      tab:SetID(#tabs)
-      PanelTemplates_SetNumTabs(ah, #tabs)
-    end)
-    if not SB.tabRegistered then
-      for i = #tabs, count + 1, -1 do table.remove(tabs, i) end
-      pcall(PanelTemplates_SetNumTabs, ah, count)
-    end
-  end
+local function createTab()
+  local ah = AuctionHouseFrame
+  local tabs = ah.Tabs
+  local last = (type(tabs) == "table" and tabs[#tabs]) or _G.AuctionHouseFrameAuctionsTab
+
+  local tab = createSharedTab() or createOwnTab(last)
+  SB.tab = tab
+  tab:RegisterForClicks("LeftButtonUp")
+  tab:SetScript("OnClick", function()
+    xpcall(function() SB:SelectTab() end, report)
+  end)
   step("deselect", function() setTabLooks(false) end)
 
-  -- Register the mode so Blizzard's tabs hide our frame when they switch back.
-  step("display mode", function()
-    if type(_G.AuctionHouseFrameDisplayMode) == "table" then
-      _G.AuctionHouseFrameDisplayMode.SilkBoys = MODE
-    end
-  end)
+  -- Blizzard's tabs, and other addons' tabs, switch the display mode.
   step("display mode hook", function()
     if ah.SetDisplayMode then
-      hooksecurefunc(ah, "SetDisplayMode", function(_, mode)
-        if mode ~= MODE then leaveTab() end
+      hooksecurefunc(ah, "SetDisplayMode", function()
+        if not SB.selecting then leaveTab() end
       end)
     end
   end)
   -- Blizzard's tabs might not go through SetDisplayMode: hide on their click too.
   for _, t in ipairs(type(tabs) == "table" and tabs or {}) do
-    if t ~= tab then
-      t:HookScript("OnClick", leaveTab)
-    end
+    t:HookScript("OnClick", leaveTab)
   end
   ah:HookScript("OnHide", leaveTab)
 end

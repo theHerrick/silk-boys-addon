@@ -976,7 +976,6 @@ function UI.CreatePanel(ah)
   f:SetPoint("TOPLEFT", ah, "TOPLEFT", 8, -62)
   f:SetPoint("BOTTOMRIGHT", ah, "BOTTOMRIGHT", -8, 28)
   f:Hide()
-  ah.SilkBoysFrame = f
   SB.frame = f
 
   buildSettingsBar(f)
